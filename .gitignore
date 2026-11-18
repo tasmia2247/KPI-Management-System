@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Local development database and uploaded evidence
+.pgdata/
+storage/
+*.log
+
+.claude/
+.vscode/
+.idea/
