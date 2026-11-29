@@ -163,6 +163,10 @@ export class PolicyDto {
   @IsBoolean()
   requireKpiLink: boolean;
 
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99)
+  otherTasksShare?: number;
+
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })

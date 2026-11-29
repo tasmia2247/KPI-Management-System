@@ -292,9 +292,9 @@ export default function DashboardPage() {
                 <PersonalPanel data={data.personal} cycle={cycle} />
               </section>
             )}
-            {!cycle && user.role !== "SUPER_ADMIN" && user.role !== "MANAGEMENT" && (
+            {!cycle && user.role !== "MANAGEMENT" && (
               <Empty title="No evaluation cycle is open.">
-                {user.role === "HR_ADMIN" ? "Create and open a cycle under Evaluation Cycles." : "HR will open the next evaluation cycle."}
+                {user.role === "HR_ADMIN" || user.role === "SUPER_ADMIN" ? "Create and open a cycle under Evaluation Cycles." : "HR will open the next evaluation cycle."}
               </Empty>
             )}
           </div>

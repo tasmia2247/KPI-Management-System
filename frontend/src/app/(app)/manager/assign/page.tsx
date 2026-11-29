@@ -212,7 +212,9 @@ function Editor({ cycle, employee, team }: { cycle: Cycle; employee: Employee; t
   if (isLoading || !library) return <Loadable isLoading error={null}>{null}</Loadable>;
   if (error || !set || !policy) return <ErrorAlert error={error} />;
 
-  const totalOk = total === 100;
+  const expectedAssigned = set.assignedShareExpected ?? 100;
+  const otherShare = set.otherShareExpected ?? 0;
+  const totalOk = total === expectedAssigned;
   const mutationError = saveDraft.error ?? activate.error ?? revise.error ?? copy.error;
 
   return (
@@ -326,14 +328,19 @@ function Editor({ cycle, employee, team }: { cycle: Cycle; employee: Employee; t
         >
           <div>
             <p className="text-sm font-semibold text-slate-900">
-              Total weightage: <span className="tabular-nums">{total}%</span> of 100%
+              Total weightage: <span className="tabular-nums">{total}%</span> of {expectedAssigned}%
+              {otherShare > 0 && (
+                <span className="ml-2 text-xs font-normal text-slate-600">
+                  (HR reserves {otherShare}% for the employee&apos;s own &quot;other&quot; tasks)
+                </span>
+              )}
             </p>
             <p className="text-xs text-slate-700">
               {totalOk
-                ? "The task set totals exactly 100% and can be activated."
-                : total < 100
-                  ? `${Math.round((100 - total) * 100) / 100}% still to allocate. A task set can be activated only at exactly 100%.`
-                  : `${Math.round((total - 100) * 100) / 100}% over. A task set can be activated only at exactly 100%.`}
+                ? `The task set totals exactly ${expectedAssigned}% and can be activated.`
+                : total < expectedAssigned
+                  ? `${Math.round((expectedAssigned - total) * 100) / 100}% still to allocate. A task set can be activated only at exactly ${expectedAssigned}%.`
+                  : `${Math.round((total - expectedAssigned) * 100) / 100}% over. A task set can be activated only at exactly ${expectedAssigned}%.`}
             </p>
           </div>
           {!readOnly && (

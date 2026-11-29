@@ -70,7 +70,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "Administration",
     items: [
-      { href: "/admin/users", label: "User Accounts", icon: Users, roles: ["SUPER_ADMIN"] },
+      { href: "/admin/users", label: "Users & Roles", icon: Users, roles: ["SUPER_ADMIN"] },
       { href: "/admin/settings", label: "System Settings", icon: Settings, roles: ["SUPER_ADMIN"] },
       { href: "/admin/health", label: "System Health", icon: Activity, roles: ["SUPER_ADMIN"] },
     ],
@@ -85,7 +85,11 @@ const NAV: { section: string; items: NavItem[] }[] = [
 ];
 
 function visible(item: NavItem, user: AuthUser) {
-  return item.roles.includes(user.role) && (!item.needsEmployee || !!user.employeeId);
+  // Super Admin sees every page the system has (manages roles/users/settings
+  // and oversees every KRA/KPI/task) — items gated on `needsEmployee` still
+  // require a linked employee record.
+  const roleOk = user.role === "SUPER_ADMIN" || item.roles.includes(user.role);
+  return roleOk && (!item.needsEmployee || !!user.employeeId);
 }
 
 function Sidebar({ user, onNavigate }: { user: AuthUser; onNavigate?: () => void }) {

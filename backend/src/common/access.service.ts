@@ -55,6 +55,9 @@ export class AccessService {
    * or who report to them directly — never for themselves (BR-2).
    */
   canManage(user: AuthUser, employee: Employee): boolean {
+    if (user.role === Role.SUPER_ADMIN || user.role === Role.HR_ADMIN) {
+      return employee.id !== user.employeeId;
+    }
     return (
       user.role === Role.MANAGER &&
       !!user.employeeId &&
@@ -69,7 +72,9 @@ export class AccessService {
    * Nobody can ever verify their own progress (FR-6.6, BR-4, AC-14).
    */
   canVerify(user: AuthUser, employee: Employee): boolean {
-    if (!user.employeeId || employee.id === user.employeeId) return false;
+    if (employee.id === user.employeeId) return false;
+    if (user.role === Role.SUPER_ADMIN) return true;
+    if (!user.employeeId) return false;
     if (this.canManage(user, employee)) return true;
     return (
       employee.alternateReviewerId === user.employeeId &&
@@ -79,7 +84,7 @@ export class AccessService {
 
   /** Read access to an employee's tasks and progress. */
   canView(user: AuthUser, employee: Employee): boolean {
-    if (user.role === Role.HR_ADMIN) return true;
+    if (user.role === Role.SUPER_ADMIN || user.role === Role.HR_ADMIN) return true;
     if (user.employeeId === employee.id) return true;
     return this.canVerify(user, employee);
   }
@@ -144,7 +149,7 @@ export class AccessService {
   async reportScope(
     user: AuthUser,
   ): Promise<{ all: true } | { all: false; employeeIds: string[] }> {
-    if ([Role.HR_ADMIN, Role.MANAGEMENT].includes(user.role)) {
+    if ([Role.SUPER_ADMIN, Role.HR_ADMIN, Role.MANAGEMENT].includes(user.role)) {
       return { all: true };
     }
     if (user.role === Role.MANAGER) {

@@ -30,6 +30,7 @@ import { ReportsService } from './modules/reports/reports.service.js';
 import { TaskStateService } from './modules/tasks/task-state.service.js';
 import { TasksController } from './modules/tasks/tasks.controller.js';
 import { TasksService } from './modules/tasks/tasks.service.js';
+import { RbacService } from './modules/users/rbac.service.js';
 import { UsersController, UsersService } from './modules/users/users.controller.js';
 import { VerificationController } from './modules/verification/verification.controller.js';
 import { VerificationService } from './modules/verification/verification.service.js';
@@ -63,6 +64,7 @@ import { VerificationService } from './modules/verification/verification.service
   ],
   providers: [
     UsersService,
+    RbacService,
     MasterDataService,
     LibraryService,
     CyclesService,

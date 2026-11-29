@@ -62,6 +62,21 @@ export class ScoringPolicy extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   requireKpiLink: boolean;
 
+  /**
+   * Share of the 100% weightage pool that is reserved for the employee's
+   * self-added "other" tasks. Managers assign up to (100 - share)%; the
+   * reserved share is split evenly across the employee's OTHER tasks. 0
+   * disables the feature.
+   */
+  @Column({
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    transformer: numeric,
+    default: 0,
+  })
+  otherTasksShare: number;
+
   @Column({ type: 'varchar', array: true, default: '{}' })
   exceptionCategories: string[];
 

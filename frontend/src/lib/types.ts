@@ -12,6 +12,37 @@ export type AuditStatus = "PENDING" | "FLAGGED" | "RETURNED" | "FINALISED" | "RE
 export type EvaluationStatus = "PENDING_EVALUATION" | "FINALISED" | "INCOMPLETE" | "NOT_EVALUATED";
 export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED";
 
+export interface RoleRecord {
+  id: string;
+  code: string;
+  label: string;
+  description: string;
+  baseRole: Role;
+  isSystem: boolean;
+  isActive: boolean;
+  userCount: number;
+  permissionCount: number;
+}
+
+export interface PermissionRecord {
+  id: string;
+  module: string;
+  action: string;
+  code: string;
+  description: string;
+  isActive: boolean;
+  isSystem: boolean;
+  grantedRoles: { id: string; code: string; label: string }[];
+}
+
+export interface PermissionTemplate {
+  roleId: string;
+  code: string;
+  label: string;
+  description: string;
+  permissions: PermissionRecord[];
+}
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -108,6 +139,7 @@ export interface ScoringPolicy {
   marksAffectScore: boolean;
   maxMarksPerTask: number | null;
   requireKpiLink: boolean;
+  otherTasksShare: number;
   exceptionCategories: string[];
   missingDataPolicy: "FLAG_ONLY" | "ZERO_WITH_REASON";
   departmentAggregation: "SIMPLE_AVERAGE";
@@ -174,6 +206,7 @@ export interface Task {
   expectedOutcome: string;
   evidenceRequired: boolean;
   status: TaskStatus;
+  origin: "ASSIGNED" | "OTHER";
   version: number;
   latestVerifiedPercent: number | null;
   baselinePercent: number;
@@ -231,6 +264,9 @@ export interface TaskSet {
   employeeCycle: EmployeeCycle | null;
   tasks: Task[];
   weightageTotal: number;
+  otherWeightageTotal: number;
+  assignedShareExpected: number;
+  otherShareExpected: number;
   pendingChange: { id: string; reason: string; createdAt: string } | null;
   canManage: boolean;
 }

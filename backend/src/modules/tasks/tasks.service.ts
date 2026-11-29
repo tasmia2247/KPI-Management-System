@@ -21,6 +21,7 @@ import {
   RequestStatus,
   Role,
   SCORED_TASK_STATUSES,
+  TaskOrigin,
   TaskSetStatus,
   TaskStatus,
 } from '../../common/enums.js';
@@ -44,6 +45,7 @@ import { LibraryService } from '../library/library.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { TaskStateService } from './task-state.service.js';
 import type {
+  AddOtherTaskDto,
   BulkAssignDto,
   CarryForwardDto,
   DecideTaskChangeDto,
@@ -208,12 +210,25 @@ export class TasksService {
     return prepared;
   }
 
-  private assertTotal100(tasks: { weightage: number }[]) {
+  /** Expected total weightage for the manager-assigned part of the 100% pool. */
+  private assignedShare(policy: ScoringPolicy): Decimal {
+    return new Decimal(100).minus(policy.otherTasksShare);
+  }
+
+  private assertAssignedTotal(
+    tasks: { weightage: number }[],
+    policy: ScoringPolicy,
+  ) {
+    const expected = this.assignedShare(policy);
     const sum = total(tasks);
-    if (!sum.equals(100)) {
+    if (!sum.equals(expected)) {
+      const share = policy.otherTasksShare;
+      const suffix = share > 0
+        ? ` (HR reserves ${share}% of the 100% pool for the employee's own "other" tasks).`
+        : '';
       throw new BadRequestException({
         code: 'WEIGHTAGE_TOTAL',
-        message: `Task weightages total ${sum.toString()}%. They must total exactly 100% before the task set can be activated.`,
+        message: `Assigned task weightages total ${sum.toString()}%. They must total exactly ${expected.toString()}% before the task set can be activated${suffix}`,
       });
     }
   }
@@ -226,7 +241,7 @@ export class TasksService {
   // ---- Reads -------------------------------------------------------------
 
   private async assertCanViewSet(user: AuthUser, employeeId: string) {
-    if (user.role === Role.SUPER_ADMIN || user.role === Role.MANAGEMENT) {
+    if (user.role === Role.MANAGEMENT) {
       throw new ForbiddenException('Your role cannot view task assignments.');
     }
     return this.access.assertCanView(user, employeeId);
@@ -251,7 +266,13 @@ export class TasksService {
       if (isOwner) tasks = tasks.filter((t) => t.status !== TaskStatus.DRAFT);
     }
     const counted = tasks.filter(
-      (t) => t.status === TaskStatus.DRAFT || SCORED_TASK_STATUSES.includes(t.status),
+      (t) =>
+        t.origin === TaskOrigin.ASSIGNED &&
+        (t.status === TaskStatus.DRAFT || SCORED_TASK_STATUSES.includes(t.status)),
+    );
+    const otherCounted = tasks.filter(
+      (t) =>
+        t.origin === TaskOrigin.OTHER && SCORED_TASK_STATUSES.includes(t.status),
     );
     const pendingChange = employeeCycle
       ? await this.changeRequests.findOne({
@@ -265,6 +286,9 @@ export class TasksService {
       employeeCycle,
       tasks,
       weightageTotal: total(counted).toNumber(),
+      otherWeightageTotal: total(otherCounted).toNumber(),
+      assignedShareExpected: this.assignedShare(policy).toNumber(),
+      otherShareExpected: policy.otherTasksShare,
       pendingChange,
       canManage: this.access.canManage(user, employee),
     };
@@ -274,7 +298,7 @@ export class TasksService {
   async listTaskSets(user: AuthUser, cycleId: string) {
     await this.cycles.get(cycleId);
     let employees: Employee[];
-    if (user.role === Role.HR_ADMIN) {
+    if (user.role === Role.SUPER_ADMIN || user.role === Role.HR_ADMIN) {
       employees = (await this.access.allEmployees()).filter((e) => e.isActive);
     } else if (user.role === Role.MANAGER) {
       employees = await this.access.manageableEmployees(user);
@@ -287,9 +311,13 @@ export class TasksService {
       .createQueryBuilder('t')
       .select('t.employeeCycleId', 'ecId')
       .addSelect('COUNT(*)::int', 'taskCount')
-      .addSelect('COALESCE(SUM(t.weightage), 0)::float', 'weightageTotal')
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN t.origin = :assigned THEN t.weightage END), 0)::float`,
+        'weightageTotal',
+      )
       .where('t.cycleId = :cycleId', { cycleId })
       .andWhere('t.status <> :cancelled', { cancelled: TaskStatus.CANCELLED })
+      .setParameters({ assigned: TaskOrigin.ASSIGNED })
       .groupBy('t.employeeCycleId')
       .getRawMany<{ ecId: string; taskCount: number; weightageTotal: number }>();
     const statByEc = new Map(stats.map((s) => [s.ecId, s]));
@@ -388,7 +416,9 @@ export class TasksService {
           'This task set is already active. Submit a revision instead.',
         );
       }
-      const existing = await m.find(Task, { where: { employeeCycleId: ec.id } });
+      const existing = await m.find(Task, {
+        where: { employeeCycleId: ec.id, origin: TaskOrigin.ASSIGNED },
+      });
       const byId = new Map(existing.map((t) => [t.id, t]));
       const keep = new Set<string>();
       for (const p of prepared) {
@@ -443,7 +473,11 @@ export class TasksService {
         throw new ConflictException('This task set is already active.');
       }
       const drafts = await m.find(Task, {
-        where: { employeeCycleId, status: TaskStatus.DRAFT },
+        where: {
+          employeeCycleId,
+          status: TaskStatus.DRAFT,
+          origin: TaskOrigin.ASSIGNED,
+        },
       });
       if (!drafts.length) throw new BadRequestException('Add at least one task before activating.');
       // Re-validate: the library or policy may have changed since drafting.
@@ -453,7 +487,7 @@ export class TasksService {
         policy,
         { existing: new Map() },
       );
-      this.assertTotal100(drafts);
+      this.assertAssignedTotal(drafts, policy);
 
       for (const task of drafts) {
         task.status = TaskStatus.ASSIGNED;
@@ -580,7 +614,11 @@ export class TasksService {
     inputs: TaskInputDto[],
   ) {
     const existing = await m.find(Task, {
-      where: { employeeCycleId: ec.id, status: In(SCORED_TASK_STATUSES) },
+      where: {
+        employeeCycleId: ec.id,
+        status: In(SCORED_TASK_STATUSES),
+        origin: TaskOrigin.ASSIGNED,
+      },
     });
     const byId = new Map(existing.map((t) => [t.id, t]));
     const prepared = await this.prepare(inputs, cycle, policy, { existing: byId });
@@ -621,7 +659,7 @@ export class TasksService {
     if (!changed.length && !cancelled.length && !added.length) {
       throw new BadRequestException('This revision does not change anything.');
     }
-    this.assertTotal100([...result.values(), ...added]);
+    this.assertAssignedTotal([...result.values(), ...added], policy);
     return { changed, cancelled, added };
   }
 
@@ -841,6 +879,238 @@ export class TasksService {
       }
     }
     return results;
+  }
+
+  // ---- Employee self-added "other" tasks ---------------------------------
+
+  /** Caps the number of OTHER tasks per employee-cycle to keep splits sane. */
+  private readonly OTHER_TASKS_LIMIT = 10;
+
+  /**
+   * Splits the HR-reserved `otherTasksShare` evenly across the employee's
+   * live OTHER tasks, within the policy's rounding decimals. Any rounding
+   * remainder is given to the earliest-created row so the total matches the
+   * reserved share to the cent.
+   */
+  private async rebalanceOtherWeightages(
+    m: EntityManager,
+    employeeCycleId: string,
+    policy: ScoringPolicy,
+    actor: AuthUser,
+  ) {
+    const others = await m.find(Task, {
+      where: {
+        employeeCycleId,
+        origin: TaskOrigin.OTHER,
+        status: In([...SCORED_TASK_STATUSES, TaskStatus.DRAFT]),
+      },
+      order: { createdAt: 'ASC' },
+    });
+    if (!others.length) return;
+    const share = new Decimal(policy.otherTasksShare);
+    const decimals = Math.max(0, policy.roundingDecimals ?? 2);
+    const each = share
+      .div(others.length)
+      .toDecimalPlaces(decimals, Decimal.ROUND_DOWN);
+    const assigned = each.times(others.length);
+    const remainder = share.minus(assigned);
+    for (let i = 0; i < others.length; i++) {
+      const task = others[i];
+      const weightage = i === 0 ? each.plus(remainder) : each;
+      const next = weightage.toNumber();
+      if (next === task.weightage) continue;
+      await m.update(Task, task.id, { weightage: next, updatedBy: actor.id });
+    }
+  }
+
+  /**
+   * Employee adds one of their "other" tasks under the HR-reserved share.
+   * Lighter form than an assigned task: KPI, title/description, dates. The
+   * weightage is auto-split evenly across every OTHER task they have in this
+   * cycle, so adding one rebalances the others.
+   */
+  async addOtherTask(
+    actor: AuthUser,
+    cycleId: string,
+    dto: AddOtherTaskDto,
+  ) {
+    if (!actor.employeeId) {
+      throw new ForbiddenException('Your account is not linked to an employee record.');
+    }
+    const employee = await this.access.getEmployee(actor.employeeId);
+    const cycle = await this.cycles.get(cycleId);
+    const policy = await this.cycles.policyFor(cycle);
+    if (policy.otherTasksShare <= 0) {
+      throw new ConflictException(
+        'HR has not reserved a share of the 100% pool for self-added tasks in this cycle.',
+      );
+    }
+    if (cycle.status !== CycleStatus.OPEN) {
+      throw new ConflictException(
+        `Other tasks can only be added while the cycle is open (this cycle is ${cycle.status}).`,
+      );
+    }
+    const lib = await this.library.all();
+    const kpi = lib.kpis.find((k) => k.id === dto.kpiId);
+    if (!kpi) throw new BadRequestException('The selected KPI does not exist in the HR library.');
+    const kra = lib.kras.find((k) => k.id === kpi.kraId);
+    if (!kpi.isActive || !kra?.isActive) {
+      throw new BadRequestException(`KPI "${kpi.name}" is not active in the approved library.`);
+    }
+    if (kpi.measurementType !== MeasurementType.PERCENTAGE_HIGHER_BETTER) {
+      throw new BadRequestException(
+        `KPI "${kpi.name}" uses a measurement type with no HR-approved scoring formula.`,
+      );
+    }
+    if (!isIsoDate(dto.startDate) || !isIsoDate(dto.dueDate)) {
+      throw new BadRequestException('Start and due dates must be valid dates.');
+    }
+    if (dto.startDate > dto.dueDate) {
+      throw new BadRequestException('The due date cannot be before the start date.');
+    }
+    if (dto.startDate > cycle.endDate) {
+      throw new BadRequestException(`Must start on or before the cycle end date (${cycle.endDate}).`);
+    }
+    if (dto.dueDate < cycle.startDate) {
+      throw new BadRequestException(`Must be due on or after the cycle start date (${cycle.startDate}).`);
+    }
+
+    const created = await this.dataSource.transaction(async (m) => {
+      const ec = await m.findOne(EmployeeCycle, {
+        where: { cycleId, employeeId: actor.employeeId! },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!ec) {
+        throw new ConflictException(
+          'Your task set for this cycle has not been created yet. Your manager assigns tasks first.',
+        );
+      }
+      this.state.assertNotLocked(ec);
+      if (ec.taskSetStatus !== TaskSetStatus.ACTIVE) {
+        throw new ConflictException(
+          'Your manager has not activated your assigned tasks yet, so other tasks cannot be added.',
+        );
+      }
+      const existingOther = await m.count(Task, {
+        where: {
+          employeeCycleId: ec.id,
+          origin: TaskOrigin.OTHER,
+          status: In([...SCORED_TASK_STATUSES, TaskStatus.DRAFT]),
+        },
+      });
+      if (existingOther >= this.OTHER_TASKS_LIMIT) {
+        throw new BadRequestException(
+          `You can add at most ${this.OTHER_TASKS_LIMIT} other tasks per cycle.`,
+        );
+      }
+      const task = await m.save(
+        m.create(Task, {
+          cycleId,
+          employeeId: actor.employeeId!,
+          employeeCycleId: ec.id,
+          departmentId: employee.departmentId,
+          kraId: kpi.kraId,
+          kpiId: kpi.id,
+          kpiVersion: kpi.version,
+          exceptionCategory: null,
+          title: dto.title.trim(),
+          description: dto.description?.trim() ?? '',
+          startDate: dto.startDate,
+          dueDate: dto.dueDate,
+          marks: 0,
+          weightage: 0,
+          expectedOutcome: '',
+          evidenceRequired: kpi.evidenceRequired,
+          status: TaskStatus.ASSIGNED,
+          origin: TaskOrigin.OTHER,
+          version: 1,
+          assignedById: actor.id,
+          createdBy: actor.id,
+          updatedBy: actor.id,
+        }),
+      );
+      await this.rebalanceOtherWeightages(m, ec.id, policy, actor);
+      const reloaded = await m.findOneOrFail(Task, { where: { id: task.id } });
+      await m.insert(TaskVersion, {
+        taskId: task.id,
+        version: 1,
+        snapshot: definition(reloaded),
+        reason: 'Employee-added other task',
+        effectiveDate: today(),
+        createdBy: actor.id,
+      });
+      await this.audit.log({
+        actor,
+        action: 'OTHER_TASK_ADDED',
+        entityType: 'Task',
+        entityId: task.id,
+        newValue: {
+          title: reloaded.title,
+          kpiId: reloaded.kpiId,
+          weightage: reloaded.weightage,
+          otherTasksShare: policy.otherTasksShare,
+        },
+        manager: m,
+      });
+      await this.state.refresh(m, task.id);
+      return reloaded;
+    });
+    this.cache.invalidate(CACHE.reports.ns);
+    return created;
+  }
+
+  /**
+   * Employee removes one of their OTHER tasks before any progress has been
+   * reported on it. The reserved share is re-split across any remaining OTHER
+   * tasks of the cycle.
+   */
+  async removeOtherTask(actor: AuthUser, taskId: string) {
+    if (!actor.employeeId) {
+      throw new ForbiddenException('Your account is not linked to an employee record.');
+    }
+    const task = await this.tasks.findOne({
+      where: { id: taskId },
+      relations: { employeeCycle: true },
+    });
+    if (!task || task.employeeId !== actor.employeeId) {
+      throw new NotFoundException('Task not found');
+    }
+    if (task.origin !== TaskOrigin.OTHER) {
+      throw new ForbiddenException('Only your own "other" tasks can be removed here.');
+    }
+    this.state.assertNotLocked(task.employeeCycle);
+    const cycle = await this.cycles.get(task.cycleId);
+    if (cycle.status !== CycleStatus.OPEN) {
+      throw new ConflictException(
+        `Other tasks can only be removed while the cycle is open (this cycle is ${cycle.status}).`,
+      );
+    }
+    const begun = await this.state.progressBegun(this.dataSource.manager, [task.id]);
+    if (begun.has(task.id)) {
+      throw new ConflictException(
+        'This task already has reported progress and cannot be removed. Ask your manager to cancel it if needed.',
+      );
+    }
+    const policy = await this.cycles.policyFor(cycle);
+    await this.dataSource.transaction(async (m) => {
+      await m.delete(TaskVersion, { taskId: task.id });
+      await m.delete(Task, task.id);
+      await this.rebalanceOtherWeightages(m, task.employeeCycleId, policy, actor);
+      await this.audit.log({
+        actor,
+        action: 'OTHER_TASK_REMOVED',
+        entityType: 'Task',
+        entityId: task.id,
+        oldValue: {
+          title: task.title,
+          kpiId: task.kpiId,
+          weightage: task.weightage,
+        },
+        manager: m,
+      });
+    });
+    this.cache.invalidate(CACHE.reports.ns);
+    return { id: task.id };
   }
 
   // ---- Cross-cycle carry-forward (§5.4, AC-12) ---------------------------

@@ -36,6 +36,15 @@ export enum TaskStatus {
   CARRIED_FORWARD = 'CARRIED_FORWARD',
 }
 
+/**
+ * Whether a task was planned by the HOD/Manager or added by the employee
+ * themself as "other" work under the cycle's HR-reserved share.
+ */
+export enum TaskOrigin {
+  ASSIGNED = 'ASSIGNED',
+  OTHER = 'OTHER',
+}
+
 /** Task statuses that still expect weekly progress updates. */
 export const LIVE_TASK_STATUSES = [
   TaskStatus.ASSIGNED,

@@ -14,6 +14,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { type AuthUser, CurrentUser, Roles } from '../../common/auth.js';
 import { RequestStatus, Role } from '../../common/enums.js';
 import {
+  AddOtherTaskDto,
   BulkAssignDto,
   CarryForwardDto,
   DecideTaskChangeDto,
@@ -118,5 +119,27 @@ export class TasksController {
     @Body() dto: CarryForwardDto,
   ) {
     return this.service.carryForward(user, id, dto);
+  }
+
+  /** Employee self-adds an "other" task under the HR-reserved share. */
+  @Roles(Role.EMPLOYEE, Role.MANAGER, Role.HR_ADMIN)
+  @Post('my/cycles/:cycleId/other-tasks')
+  @HttpCode(201)
+  addOther(
+    @CurrentUser() user: AuthUser,
+    @Param('cycleId', ParseUUIDPipe) cycleId: string,
+    @Body() dto: AddOtherTaskDto,
+  ) {
+    return this.service.addOtherTask(user, cycleId, dto);
+  }
+
+  @Roles(Role.EMPLOYEE, Role.MANAGER, Role.HR_ADMIN)
+  @Post('my/other-tasks/:id/remove')
+  @HttpCode(200)
+  removeOther(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.removeOtherTask(user, id);
   }
 }

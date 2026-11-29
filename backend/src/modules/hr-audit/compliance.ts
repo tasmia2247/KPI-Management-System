@@ -3,6 +3,7 @@ import {
   AWAITING_REVIEW_STATUSES,
   MeasurementType,
   SCORED_TASK_STATUSES,
+  TaskOrigin,
   TaskSetStatus,
   UpdateStatus,
   VERIFIED_UPDATE_STATUSES,
@@ -73,21 +74,48 @@ export function checkCompliance(ctx: ComplianceContext): ComplianceIssue[] {
     return issues;
   }
 
-  const total = tasks.reduce((s, t) => s.plus(t.weightage), new Decimal(0));
-  if (!total.equals(100)) {
-    error('WEIGHTAGE_TOTAL', `Task weightages total ${total.toString()}%, not exactly 100%.`);
+  const assignedTotal = tasks
+    .filter((t) => t.origin === TaskOrigin.ASSIGNED)
+    .reduce((s, t) => s.plus(t.weightage), new Decimal(0));
+  const otherTotal = tasks
+    .filter((t) => t.origin === TaskOrigin.OTHER)
+    .reduce((s, t) => s.plus(t.weightage), new Decimal(0));
+  const expectedAssigned = new Decimal(100).minus(policy.otherTasksShare);
+  if (!assignedTotal.equals(expectedAssigned)) {
+    error(
+      'WEIGHTAGE_TOTAL',
+      `Manager-assigned weightages total ${assignedTotal.toString()}%, not ${expectedAssigned.toString()}%.`,
+    );
+  }
+  // The reserved share is unfilled only if the employee added no OTHER tasks.
+  // Flag it as a warning so HR can decide whether to finalise anyway.
+  if (policy.otherTasksShare > 0 && otherTotal.lessThan(policy.otherTasksShare)) {
+    warn(
+      'OTHER_SHARE_UNFILLED',
+      `The employee has filled ${otherTotal.toString()}% of the ${policy.otherTasksShare}% share HR reserved for self-added tasks.`,
+    );
   }
 
   for (const task of tasks) {
     const name = `"${task.title}"`;
-    if (task.weightage < policy.minTaskWeightage || task.weightage > policy.maxTaskWeightage) {
+    // Manager-authored tasks are bound by the min/max range; self-added
+    // "other" tasks are auto-split and intentionally skip that check.
+    if (
+      task.origin === TaskOrigin.ASSIGNED &&
+      (task.weightage < policy.minTaskWeightage || task.weightage > policy.maxTaskWeightage)
+    ) {
       error(
         'WEIGHTAGE_RANGE',
         `${name} has weightage ${task.weightage}%, outside the approved range ${policy.minTaskWeightage}–${policy.maxTaskWeightage}%.`,
         task.id,
       );
     }
-    if (task.marks <= 0 || (policy.maxMarksPerTask !== null && task.marks > policy.maxMarksPerTask)) {
+    // "Other" tasks are marks-less by design (OI-1 says marks are informational
+    // anyway, and the weightage is HR-set via the reserved share).
+    if (
+      task.origin === TaskOrigin.ASSIGNED &&
+      (task.marks <= 0 || (policy.maxMarksPerTask !== null && task.marks > policy.maxMarksPerTask))
+    ) {
       error('MARKS_POLICY', `${name} has marks (${task.marks}) outside the approved marks policy.`, task.id);
     }
     if (!task.kpiId) {

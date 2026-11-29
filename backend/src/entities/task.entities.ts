@@ -10,6 +10,7 @@ import {
 import {
   EvidenceType,
   RequestStatus,
+  TaskOrigin,
   TaskStatus,
   UpdateStatus,
   VerificationDecision,
@@ -110,6 +111,14 @@ export class Task extends BaseEntity {
   @Index()
   @Column({ type: 'varchar', length: 30, default: TaskStatus.DRAFT })
   status: TaskStatus;
+
+  /**
+   * ASSIGNED = planned by the employee's manager; OTHER = self-added by the
+   * employee under the HR-reserved "other tasks" share of the 100% pool.
+   */
+  @Index()
+  @Column({ type: 'varchar', length: 20, default: TaskOrigin.ASSIGNED })
+  origin: TaskOrigin;
 
   @Column({ type: 'int', default: 1 })
   version: number;

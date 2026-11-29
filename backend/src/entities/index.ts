@@ -16,6 +16,11 @@ import {
   User,
 } from './identity.entities.js';
 import {
+  PermissionRecord,
+  RolePermissionGrant,
+  RoleRecord,
+} from './rbac.entities.js';
+import {
   Kpi,
   KpiChangeRequest,
   Kra,
@@ -49,6 +54,7 @@ export * from './evaluation.entities.js';
 export * from './identity.entities.js';
 export * from './library.entities.js';
 export * from './org.entities.js';
+export * from './rbac.entities.js';
 export * from './system.entities.js';
 export * from './task.entities.js';
 
@@ -83,4 +89,7 @@ export const ALL_ENTITIES = [
   AuditLog,
   SystemSetting,
   JobRun,
+  RoleRecord,
+  PermissionRecord,
+  RolePermissionGrant,
 ];

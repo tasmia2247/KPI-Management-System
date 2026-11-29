@@ -72,7 +72,12 @@ export class DashboardService {
         const base = { role: user.role, cycle };
         switch (user.role) {
           case Role.SUPER_ADMIN:
-            return { ...base, admin: await this.admin() };
+            return {
+              ...base,
+              admin: await this.admin(),
+              hr: cycle ? await this.hr(cycle.id) : null,
+              management: await this.management(user, cycle?.id),
+            };
           case Role.HR_ADMIN:
             return {
               ...base,

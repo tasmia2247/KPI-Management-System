@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Injectable,
@@ -32,6 +33,7 @@ import { Employee, User } from '../../entities/index.js';
 import { AuditLogService, diff } from '../audit-log/audit-log.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { RbacService } from './rbac.service.js';
 
 class CreateUserDto {
   @IsEmail()
@@ -231,15 +233,119 @@ export class UsersService {
   }
 }
 
+class CreateRoleDto {
+  @IsString() @MinLength(2) @MaxLength(40) code: string;
+  @IsString() @MinLength(2) @MaxLength(80) label: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @IsEnum(Role) baseRole: Role;
+}
+
+class UpdateRoleDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) label?: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsEnum(Role) baseRole?: Role;
+}
+
+class CreatePermissionDto {
+  @IsString() @MinLength(2) @MaxLength(40) module: string;
+  @IsString() @MinLength(2) @MaxLength(80) action: string;
+  @IsString() @MinLength(2) @MaxLength(80) code: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string;
+}
+
+class UpdatePermissionDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(40) module?: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) action?: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+}
+
+class SetGrantDto {
+  @IsUUID() roleId: string;
+  @IsBoolean() granted: boolean;
+}
+
 @Roles(Role.SUPER_ADMIN)
 @Controller('users')
 export class UsersController {
-  constructor(private readonly service: UsersService) {}
+  constructor(
+    private readonly service: UsersService,
+    private readonly rbac: RbacService,
+  ) {}
 
   @Get()
   list() {
     return this.service.list();
   }
+
+  // ---- RBAC catalog -----------------------------------------------------
+
+  @Get('catalog/roles')
+  roles() {
+    return this.rbac.listRoles();
+  }
+
+  @Post('catalog/roles')
+  createRole(@CurrentUser() user: AuthUser, @Body() dto: CreateRoleDto) {
+    return this.rbac.createRole(user, dto);
+  }
+
+  @Patch('catalog/roles/:id')
+  updateRole(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.rbac.updateRole(user, id, dto);
+  }
+
+  @Delete('catalog/roles/:id')
+  deleteRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rbac.deleteRole(user, id);
+  }
+
+  @Get('catalog/permissions')
+  permissions() {
+    return this.rbac.listPermissions();
+  }
+
+  @Post('catalog/permissions')
+  createPermission(@CurrentUser() user: AuthUser, @Body() dto: CreatePermissionDto) {
+    return this.rbac.createPermission(user, dto);
+  }
+
+  @Patch('catalog/permissions/:id')
+  updatePermission(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePermissionDto,
+  ) {
+    return this.rbac.updatePermission(user, id, dto);
+  }
+
+  @Delete('catalog/permissions/:id')
+  deletePermission(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rbac.deletePermission(user, id);
+  }
+
+  @Post('catalog/permissions/:id/grant')
+  @HttpCode(200)
+  async setGrant(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetGrantDto,
+  ) {
+    await this.rbac.setGrant(user, id, dto.roleId, dto.granted);
+    return { ok: true };
+  }
+
+  @Get('catalog/permission-templates')
+  permissionTemplates() {
+    return this.rbac.permissionTemplates();
+  }
+
+  // ---- Users -----------------------------------------------------------
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateUserDto) {

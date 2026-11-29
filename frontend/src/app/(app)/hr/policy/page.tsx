@@ -13,9 +13,9 @@ import type { ScoringPolicy } from "@/lib/types";
 
 type Form = Pick<
   ScoringPolicy,
-  | "minTaskWeightage" | "maxTaskWeightage" | "maxMarksPerTask" | "requireKpiLink" | "missingDataPolicy"
-  | "departmentAggregation" | "carryForwardPolicy" | "taskChangeNeedsHrApproval" | "employeeCanViewResults"
-  | "lateSubmissionGraceDays"
+  | "minTaskWeightage" | "maxTaskWeightage" | "maxMarksPerTask" | "requireKpiLink" | "otherTasksShare"
+  | "missingDataPolicy" | "departmentAggregation" | "carryForwardPolicy"
+  | "taskChangeNeedsHrApproval" | "employeeCanViewResults" | "lateSubmissionGraceDays"
 > & { exceptionCategories: string };
 
 const toForm = (p: ScoringPolicy): Form => ({
@@ -23,6 +23,7 @@ const toForm = (p: ScoringPolicy): Form => ({
   maxTaskWeightage: p.maxTaskWeightage,
   maxMarksPerTask: p.maxMarksPerTask,
   requireKpiLink: p.requireKpiLink,
+  otherTasksShare: p.otherTasksShare,
   exceptionCategories: p.exceptionCategories.join("\n"),
   missingDataPolicy: p.missingDataPolicy,
   departmentAggregation: p.departmentAggregation,
@@ -103,6 +104,18 @@ export default function PolicyPage() {
                     </Field>
                   </div>
                   <p className="mt-2 text-xs text-slate-500">An employee&apos;s task weightages must always total exactly 100% — this rule is fixed.</p>
+                  <div className="mt-3 max-w-md">
+                    <Field
+                      label='Share reserved for employee "other" tasks (%)'
+                      hint="Managers assign up to (100 − this)%; the reserved share is split evenly across tasks the employee adds themselves. 0 disables the feature."
+                    >
+                      <Input
+                        type="number" min={0} max={99} step="any"
+                        value={form.otherTasksShare}
+                        onChange={(e) => set("otherTasksShare", Number(e.target.value))}
+                      />
+                    </Field>
+                  </div>
                 </section>
 
                 <section>

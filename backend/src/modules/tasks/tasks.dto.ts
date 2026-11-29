@@ -149,3 +149,25 @@ export class DecideTaskChangeDto {
   @MaxLength(2000)
   comment?: string;
 }
+
+/** Employee-authored "other" task under the HR-reserved share. */
+export class AddOtherTaskDto {
+  @IsUUID()
+  kpiId: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  description?: string;
+
+  @Matches(ISO_DATE, dateMsg)
+  startDate: string;
+
+  @Matches(ISO_DATE, dateMsg)
+  dueDate: string;
+}

@@ -9,7 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { type AuthUser, IS_PUBLIC, ROLES } from '../../common/auth.js';
-import type { Role } from '../../common/enums.js';
+import { Role } from '../../common/enums.js';
 import { AuthService } from './auth.service.js';
 
 export const ACCESS_COOKIE = 'kpi_at';
@@ -105,6 +105,8 @@ export class RolesGuard implements CanActivate {
     ]);
     if (!roles?.length) return true;
     const user = ctx.switchToHttp().getRequest<{ user?: AuthUser }>().user;
+    // Super Admin bypasses role gates: owns every permission in the system.
+    if (user?.role === Role.SUPER_ADMIN) return true;
     if (!user || !roles.includes(user.role)) {
       throw new ForbiddenException({
         code: 'FORBIDDEN_ROLE',

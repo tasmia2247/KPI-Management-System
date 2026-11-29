@@ -78,8 +78,7 @@ export class ResultsService {
     cycle: EvaluationCycle,
     employeeId: string,
   ): Promise<boolean> {
-    if (user.role === Role.HR_ADMIN) return true;
-    if (user.role === Role.SUPER_ADMIN) return false;
+    if (user.role === Role.SUPER_ADMIN || user.role === Role.HR_ADMIN) return true;
     if (![CycleStatus.FINALISED, CycleStatus.CLOSED].includes(cycle.status)) {
       return false;
     }
